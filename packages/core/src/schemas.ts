@@ -563,12 +563,13 @@ export const AuditEvent = z.discriminatedUnion('action', [
     player: AuditPlayer,
   }),
   // Turning a join request down decides who can act in the league just as approving one does.
-  // The request is deleted, and only commissioners ever saw the name on it, so the entry
-  // names nobody but the commissioner.
+  // The request is deleted, and only commissioners ever saw it, so the entry names nobody but
+  // the commissioner. It is about the league, not the request, whose id (a UUIDv7) would tell
+  // every member when it was made.
   z.strictObject({
     ...auditEventFields,
     action: z.literal('member.rejected'),
-    targetType: z.literal('membership'),
+    targetType: z.literal('league'),
     details: z.strictObject({}),
   }),
   // Invite links decide who can ask to join.

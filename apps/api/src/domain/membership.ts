@@ -513,8 +513,9 @@ export async function rejectMember(
       actor,
       {
         action: 'member.rejected',
-        targetType: 'membership',
-        targetId: row.id,
+        // Not the request's id, which would tell members when it was made.
+        targetType: 'league',
+        targetId: actor.leagueId,
         actorWasParticipant: false,
         details: {},
       },

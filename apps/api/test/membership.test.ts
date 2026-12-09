@@ -791,19 +791,21 @@ describe('joining and approval', () => {
       body: {},
     });
 
-    // Newest first. Only commissioners ever saw a pending member's name, and the request is
-    // gone, so the entry names nobody but the commissioner.
+    // Newest first. Only commissioners ever saw a pending request, and it is gone, so the entry
+    // names nobody but the commissioner. It is about the league rather than the request: the
+    // request's id (a UUIDv7) would tell every member when it was made.
     const [latest] = await auditLog(l);
     expect(latest).toEqual({
       id: expect.any(String),
       createdAt: clock.now().toISOString(),
       action: 'member.rejected',
-      targetType: 'membership',
-      targetId: membershipId,
+      targetType: 'league',
+      targetId: l.leagueId,
       actor: { membershipId: l.commissionerMembershipId, displayName: 'Ana' },
       actorWasParticipant: false,
       details: {},
     });
+    expect(JSON.stringify(latest)).not.toContain(membershipId);
   });
 
   it('logs nothing when a rejection is refused', async () => {

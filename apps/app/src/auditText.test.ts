@@ -14,6 +14,7 @@ const base = {
 } as const;
 
 const INVITE = '0199f3a2-5c1e-7a00-8000-0000000000f1';
+const LEAGUE = '0199f3a2-5c1e-7a00-8000-0000000000c1';
 
 // A promotion made from the server's command line, which no member made.
 const operatorPromotion: AuditEvent = {
@@ -69,7 +70,13 @@ describe('describeEvent', () => {
   });
 
   it('says a join request was turned down, without naming who asked', () => {
-    const event: AuditEvent = { ...base, action: 'member.rejected', targetId: BO, details: {} };
+    const event: AuditEvent = {
+      ...base,
+      action: 'member.rejected',
+      targetType: 'league',
+      targetId: LEAGUE,
+      details: {},
+    };
 
     expect(describeEvent(event)).toEqual({
       summary: 'turned down a request to join the league',
