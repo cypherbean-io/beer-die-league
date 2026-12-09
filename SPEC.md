@@ -105,13 +105,17 @@ apps/api/                 Hono HTTP API + worker + CLI (Node 26, runs .ts via bu
   src/cli.ts              create-league, promote-commissioner (bootstrap only)
   src/clock.ts            Clock interface; real + fixed implementations
   src/db/schema.ts        Drizzle schema; src/db/migrations/ (drizzle-kit, committed SQL)
-  src/auth/               otp.ts, sessions.ts, middleware.ts, rateLimit.ts, throttle.ts
-  src/domain/             games.ts (state machine; THE invariant), seasons.ts, teams.ts,
-                          membership.ts, deletion.ts, audit.ts
+  src/db/migrate.ts       the migrate service: applies those migrations, then provisions
+                          the app and backup database roles
+  src/auth/               otp.ts, sessions.ts, middleware.ts, rateLimit.ts, throttle.ts,
+                          clientIp.ts
+  src/domain/             games.ts (state machine; THE invariant), expiry.ts, seasons.ts,
+                          teams.ts, leagues.ts, membership.ts, departures.ts (remove,
+                          leave, account deletion), purge.ts, audit.ts
   src/stats/queries.ts    SQL aggregation over counted results
   src/mail/               outbox.ts, transport.ts (nodemailer SMTP), templates.ts
   src/routes/             auth, me, leagues, members, invites, seasons, teams, games,
-                          inbox, stats, audit
+                          inbox, stats, audit, health
 apps/app/                 Expo Router app; web export now, iOS/Android later
   app/                    screens (see 3.8)
   src/api/                typed fetch client + @tanstack/react-query hooks
@@ -186,7 +190,7 @@ Anything else needs the user to approve it first.
 | `revision_players` | `revision_id`, `side`, `membership_id`, `is_sub` (derived by the server), `points` 0–99, `sinks` 0–99. Exactly 4 rows, `unique(revision_id, membership_id)`. |
 | `confirmations` | `revision_id`, `membership_id`, `kind ('player'\|'forced')`, `forced_by null`, `created_at`; `unique(revision_id, membership_id)` |
 | `audit_events` | Append-only: no UPDATE or DELETE grants for the app role. Columns: `league_id`, `actor_membership_id`, `action`, `target_type`, `target_id`, `actor_was_participant bool`, `details jsonb`, `created_at` |
-| `email_outbox` | `user_id`, `template`, `params jsonb` (no stats, no secrets), `attempts`, `next_attempt_at`, `sent_at`, `last_error` |
+| `email_outbox` | `user_id`, `template`, `params jsonb` (no stats; the only secret is a sign-in or deletion code, stored sealed, see 3.9 Email), `attempts`, `next_attempt_at`, `sent_at`, `last_error` |
 
 Stats are **derived at read time** from a `counted_results` view. It has one row per
 player per counted game: the game's `confirmed_revision_id` joined to `revision_players`,
@@ -237,8 +241,14 @@ submit ──► PENDING ──(4 confirmations [+ override if violations])─�
 **Correcting.** `POST /games/:id/revisions` carries `{ baseRevisionId, …payload }`.
 
 - Only the four players of the base revision may correct it.
+- A correction can change the numbers, the winner, and `playedAt`, but not who played. A
+  player who isn't in the base revision gets `422 NOT_IN_GAME`; the fix is to record a new
+  game. In an exhibition game players may change sides. In a season game each side keeps its
+  team and its sub: the two sides may swap as a whole, but moving one player to the other
+  side gets `422 TEAM_CHANGED`.
 - If `baseRevisionId` isn't the current open revision (or, when reopening, the confirmed
-  revision), the server returns `409 CONFLICT`.
+  revision), the server returns `409 STALE_REVISION`. If the base's window has already
+  closed, or the reopen rules below don't allow it, the server returns `409 WINDOW_CLOSED`.
 - A correction is checked against the game's `rules_snapshot`, not the current rules.
 - The new revision supersedes the previous open revision. Confirmations attach to a
   specific revision, so they reset automatically.
@@ -247,8 +257,8 @@ submit ──► PENDING ──(4 confirmations [+ override if violations])─�
 **Confirming.** `POST /games/:id/revisions/:rid/confirm`.
 
 - The caller must be one of that revision's players.
-- If the revision isn't open, the server returns `409`. This also covers revisions that
-  have since expired.
+- If the revision isn't open, the server returns `409`: `WINDOW_CLOSED` once it has
+  expired, `STALE_REVISION` otherwise.
 - Confirming twice is idempotent while the revision is open or once it has confirmed. Once
   it has expired or been replaced, a repeat gets `409` like any other confirmation.
 - The client always sends the revision id it actually displayed, so nobody can confirm
@@ -488,8 +498,7 @@ All groups after Invites are under `/api/leagues/:id`.
 
 **Request throttling**
 
-- In front of every route, counted in the API process's memory, so a refused request
-  costs no database work and no body is read for it:
+- Counted in the API process's memory:
 
   | Counted per | Requests a minute |
   | --- | --- |
@@ -498,6 +507,13 @@ All groups after Invites are under `/api/leagues/:id`.
   | Signed-in user, everything | 300 |
   | Signed-in user, stats and standings reads | 60 |
 
+- The address limits run in front of every route, before the body limit and before the
+  database is touched, so a request they refuse costs neither.
+- The user limits need to know the user, so they run after the session lookup and, for stats
+  and standings, the membership lookup. A request they refuse costs those indexed reads,
+  plus the hourly session-use write when one is due. It never reaches its handler, so its
+  body is never parsed, but the 16 KB body limit will already have buffered a body sent
+  without a `Content-Length`.
 - A refusal is `429 RATE_LIMITED` with a `Retry-After` header. Addresses are counted as
   the hourly limits count them (an IPv6 /64 is one client) and keyed by an HMAC.
 - These limits bound how fast one client can drive the API. The limits that must hold
@@ -536,6 +552,9 @@ All groups after Invites are under `/api/leagues/:id`.
 - Delivered through an outbox drained by the worker: nodemailer over SMTP, at most 5
   attempts with exponential backoff.
 - Sending never blocks a request or happens inside its transaction.
+- A mailed code is the only secret an outbox row holds. It is sealed with AES-256-GCM under
+  a key derived from `AUTH_SECRET`. A row's params are wiped once it is sent or given up, and
+  a code that expires before it can be sent is dropped.
 - Templates:
   - Sign-in code, and account-deletion code.
   - "{name} submitted/corrected a game with you": sent to the other opted-in players,
@@ -547,7 +566,8 @@ All groups after Invites are under `/api/leagues/:id`.
 - **Docker Compose services:**
   - `db` (Postgres)
   - `mailpit` (dev/test only)
-  - `migrate` (one-shot drizzle-kit migrate)
+  - `migrate` (one-shot: applies the committed drizzle-kit SQL with drizzle-orm's migrator,
+    then provisions the `beerdie_app` and `beerdie_backup` roles)
   - `api` and `worker` (same image)
   - `web` (Caddy serving the `expo export --platform web` output and proxying `/api` to
     `api`, same origin)
@@ -607,7 +627,7 @@ There is no date of birth, no location, and no payment data.
 | Locking someone out of signing in | A code is reached only with its request token, so nobody else can use up its attempts or invalidate it. **Residual:** the per-email request cap bounds the mail an address can be sent, so it counts everyone's requests; filling it holds off new codes for that address for up to an hour. |
 | Session theft | httpOnly + Secure cookie, only the token hash is stored, 30-day idle expiry, 90-day absolute expiry, logout and account deletion revoke sessions, and "sign out everywhere" revokes all of a user's. Deleting the account also needs a code mailed for that purpose, so a stolen token can't do it. **Residual:** until it expires or is revoked, a stolen token can do everything else its user can. |
 | CSRF | SameSite=Lax cookie, plus the `Origin` and JSON content-type checks on writes. Bearer tokens are not subject to CSRF. |
-| XSS | React escaping; no `dangerouslySetInnerHTML`. Display names: NFKC-normalized, 2–24 characters (letters, digits, space, `-_.'`). Caddy sets a CSP (`default-src 'self'`, `connect-src 'self'`, inline styles allowed for react-native-web) and `X-Content-Type-Options`. |
+| XSS | React escaping; no `dangerouslySetInnerHTML`. Display names: NFKC-normalized, trimmed, with runs of spaces collapsed; 2–24 characters of letters (with their combining marks), digits, space, and `-_.'`, starting with a letter or digit. So that one name can't pass for another, a name can't hold invisible (default-ignorable) characters or mix Latin, Greek, and Cyrillic letters. Mail clients turn a domain into a link, and names appear in league email, so a name can't have a `.` followed by two or more letters or digits (`St. John`, not `St.John`). Caddy sets a CSP (`default-src 'self'`, `connect-src 'self'`, inline styles allowed for react-native-web) and `X-Content-Type-Options`. |
 | Invite token leaks through the Referer header | `Referrer-Policy: no-referrer` and no third-party assets. Tokens are revocable and expire, and joining still requires approval. |
 | A leaked invite link used to flood the league | A link admits at most `max_joins` people (the commissioner chooses 1–50, default 10) and then stops working, which bounds the names it can reserve and the "awaiting approval" mail it can send. The limit is claimed in the join's own transaction, so concurrent joins can't pass it and a refused join doesn't use it up. |
 | Impersonation by taking a name someone gave up | History shows each member's current name, so a name is never just free: a rename holds the old name for the member who gave it up for 90 days (`released_names`), against renames and joins alike, and they can take it back at any time. At most 5 names are held per member, so renaming can't take names out of use. **Residual:** after 90 days, or once the member deletes their account, the name is free again. |
@@ -617,7 +637,7 @@ There is no date of birth, no location, and no payment data.
 | Duplicate or replayed submissions | Idempotency key plus a payload hash |
 | Race conditions | Game row lock; one transition function |
 | Large or malformed payloads | 16 KB body limit; zod schemas with strict integer bounds |
-| Request floods | In-memory throttling per address and per user, applied before the body is read or the database touched; stricter for `/api/auth/*` and for stats reads. **Residual:** it is per address, so it doesn't stop a flood from many addresses. |
+| Request floods | In-memory throttling per address and per user, stricter for `/api/auth/*` and for stats reads. The address limits apply before the body is read or the database touched; the user limits apply right after the session lookup. **Residual:** it is per address, so it doesn't stop a flood from many addresses. |
 
 **Logging and redaction**
 
@@ -907,13 +927,21 @@ npm run verify
 
 It runs these steps, in order, and fails on the first error:
 
-1. `docker compose -f compose.yaml -f compose.test.yaml up -d --build --wait db mailpit migrate api worker web`
+1. `npm run stack -- build`, then
+   `npm run stack -- up -d --wait db mailpit migrate api worker web`. `scripts/stack.ts`
+   runs `docker compose -f compose.yaml -f compose.test.yaml` with throwaway secrets.
 2. `npm run typecheck && npm run lint` across all workspaces.
-3. `npm test`: core unit tests and API integration tests against the Compose Postgres.
-4. `docker compose -f compose.yaml -f compose.test.yaml run --rm e2e`: all of §5.3.
+3. `npm test`: core and app unit tests, and API integration tests against the Compose
+   Postgres. Then `npm run test:stack`: Caddy, the API behind it, and backups, against the
+   running stack.
+4. `npm run e2e`: all of §5.3. The Playwright container can't run the CLI, so
+   `scripts/e2e.ts` first seeds a league per spec with `create-league` and clears the
+   per-address sign-in limits. Then it runs
+   `docker compose -f compose.yaml -f compose.test.yaml -p beer-die-league-web run --rm --no-deps e2e`.
 
 It passes when all four steps exit 0 and the Playwright report lists `season-flow`,
-`offline-retry`, `override`, and `xss` as passed.
+`offline-retry`, `override`, and `xss` as passed. The suite also runs
+`navigation.spec.ts`, which checks the tab bar.
 
 **Manual smoke test**, for reviewers:
 
