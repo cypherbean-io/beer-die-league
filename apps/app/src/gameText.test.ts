@@ -6,6 +6,7 @@ import {
   diffRevisions,
   offersReview,
   playerName,
+  revisionAuthor,
   sideName,
   sideTotal,
   timeLeft,
@@ -102,6 +103,32 @@ describe('diffRevisions', () => {
       { kind: 'side', name: 'Cy', from: 'B', to: 'A' },
       { kind: 'left', name: 'Di', side: 'B' },
       { kind: 'joined', name: 'Ed', side: 'B', points: 4, sinks: 0 },
+    ]);
+  });
+
+  it('marks a former member in the lines it labels', () => {
+    const former = (p: GamePlayer): GamePlayer => ({ ...p, former: true });
+    const before = revision({
+      players: [
+        player(ANA, 'Ana', 'A', 6),
+        former(player(BO, 'Bo', 'A', 5)),
+        player(CY, 'Cy', 'B', 5),
+        former(player(DI, 'Di', 'B', 4)),
+      ],
+    });
+    const next = revision({
+      players: [
+        player(ANA, 'Ana', 'A', 6),
+        former(player(BO, 'Bo', 'A', 5, 1)),
+        player(CY, 'Cy', 'B', 5),
+        former(player(ED, 'Ed', 'B', 4)),
+      ],
+    });
+
+    expect(diffRevisions(before, next)).toEqual([
+      { kind: 'line', name: 'Bo (former member)', field: 'sinks', from: 0, to: 1 },
+      { kind: 'left', name: 'Di (former member)', side: 'B' },
+      { kind: 'joined', name: 'Ed (former member)', side: 'B', points: 4, sinks: 0 },
     ]);
   });
 });
@@ -239,6 +266,57 @@ describe('sideName', () => {
 
   it("names an exhibition game's side by its players", () => {
     expect(sideName(revision(), 'A')).toBe('Ana & Bo');
+  });
+
+  it("marks a former member in an exhibition game's side", () => {
+    const r = revision({
+      players: [
+        player(ANA, 'Ana', 'A', 6),
+        player(BO, 'Bo', 'A', 5),
+        player(CY, 'Cy', 'B', 5),
+        { ...player(DI, 'Di', 'B', 4), former: true },
+      ],
+    });
+    expect(sideName(r, 'B')).toBe('Cy & Di (former member)');
+  });
+
+  it("keeps a season game's team name when one of its players has left", () => {
+    const teams = {
+      A: { id: '0199f3a2-5c1e-7a00-8000-000000000201', name: 'Sharks' },
+      B: { id: '0199f3a2-5c1e-7a00-8000-000000000202', name: 'Jets' },
+    };
+    const r = revision({
+      teams,
+      players: [
+        player(ANA, 'Ana', 'A', 6),
+        player(BO, 'Bo', 'A', 5),
+        player(CY, 'Cy', 'B', 5),
+        { ...player(DI, 'Di', 'B', 4), former: true },
+      ],
+    });
+    expect(sideName(r, 'B')).toBe('Jets');
+  });
+});
+
+describe('revisionAuthor', () => {
+  it('names the player who wrote the revision', () => {
+    expect(revisionAuthor(revision())).toBe('Ana');
+  });
+
+  it('marks an author who has since left', () => {
+    const r = revision({
+      players: [
+        { ...player(ANA, 'Ana', 'A', 6), former: true },
+        player(BO, 'Bo', 'A', 5),
+        player(CY, 'Cy', 'B', 5),
+        player(DI, 'Di', 'B', 4),
+      ],
+    });
+    expect(revisionAuthor(r)).toBe('Ana (former member)');
+  });
+
+  it('is undefined when the author is not one of its players', () => {
+    expect(revisionAuthor(revision({ createdBy: ED }))).toBeUndefined();
   });
 });
 

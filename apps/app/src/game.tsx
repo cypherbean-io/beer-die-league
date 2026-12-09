@@ -96,7 +96,8 @@ export function GameRow({ game }: { game: Game }) {
                 >
                   {sideTotal(revision, side)}
                 </Text>
-                <Text style={styles.rowName} numberOfLines={2}>
+                {/* Three lines, so a typical side with a former member's mark isn't cut off. */}
+                <Text style={styles.rowName} numberOfLines={3}>
                   {sideName(revision, side)}
                 </Text>
               </View>

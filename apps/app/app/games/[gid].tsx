@@ -27,7 +27,13 @@ import {
   statusLabel,
   useNow,
 } from '../../src/game';
-import { confirmNotice, describeChange, diffRevisions, timeLeft } from '../../src/gameText';
+import {
+  confirmNotice,
+  describeChange,
+  diffRevisions,
+  revisionAuthor,
+  timeLeft,
+} from '../../src/gameText';
 import { Button, Screen, Text } from '../../src/ui';
 import { colors, fonts, radius, space } from '../../src/theme';
 
@@ -405,7 +411,7 @@ function History({ revisions }: { revisions: GameHistoryRevision[] }) {
     <View style={styles.panel} testID="game-history">
       <Text style={styles.subheading}>History</Text>
       {revisions.map((r, i) => {
-        const author = r.players.find((p) => p.membershipId === r.createdBy)?.displayName;
+        const author = revisionAuthor(r);
         const before = revisions[i - 1];
         const changes = before ? diffRevisions(before, r) : [];
         return (
