@@ -1,9 +1,10 @@
-import { LeagueResponse, MeResponse } from '@beer-die/core';
+import { AuditResponse, LeagueResponse, MeResponse } from '@beer-die/core';
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FixedClock } from '../src/clock.ts';
+import { auditEvents } from '../src/db/schema.ts';
 import { freshDatabase, resetTables } from './support/db.ts';
-import { cli, client, createLeague, signIn } from './support/league.ts';
+import { type Caller, cli, client, createLeague, signIn } from './support/league.ts';
 import { startApi, type TestApi } from './support/server.ts';
 
 let database: Awaited<ReturnType<typeof freshDatabase>>;
@@ -204,5 +205,83 @@ describe('promote-commissioner', () => {
     ]);
 
     expect(run.code).toBe(2);
+  });
+
+  const promote = (leagueId: string, email: string) =>
+    cli(api.db, clock, ['promote-commissioner', '--league-id', leagueId, '--email', email]);
+
+  async function auditLog(leagueId: string, as: Caller) {
+    const res = await call('GET', `/api/leagues/${leagueId}/audit`, { as });
+    expect(res.status).toBe(200);
+    return AuditResponse.parse(await res.json()).events;
+  }
+
+  it('logs a promotion as made by the server operator, for every member to read', async () => {
+    const { leagueId } = await createLeague(api.db, clock, {
+      name: 'Basement League',
+      email: 'ana@example.com',
+      displayName: 'Ana',
+    });
+    const bo = await approvedMember(leagueId, 'bo@example.com', 'Bo');
+    const cy = await approvedMember(leagueId, 'cy@example.com', 'Cy');
+
+    const run = await promote(leagueId, 'bo@example.com');
+
+    const { membershipId } = JSON.parse(run.stdout.at(-1)!) as { membershipId: string };
+    expect(await auditLog(leagueId, cy)).toEqual([
+      {
+        id: expect.any(String),
+        createdAt: clock.now().toISOString(),
+        action: 'member.promoted_by_operator',
+        targetType: 'membership',
+        targetId: membershipId,
+        actor: null,
+        player: { membershipId, displayName: 'Bo' },
+        actorWasParticipant: false,
+        details: {},
+      },
+    ]);
+    expect(await auditLog(leagueId, bo)).toHaveLength(1);
+  });
+
+  it('logs nothing when the member is already a commissioner', async () => {
+    const { leagueId } = await createLeague(api.db, clock, {
+      name: 'Basement League',
+      email: 'ana@example.com',
+      displayName: 'Ana',
+    });
+    const ana = await signIn(api.db, clock, 'ana@example.com');
+
+    const run = await promote(leagueId, 'ana@example.com');
+
+    expect(run.code).toBe(0);
+    expect(await auditLog(leagueId, ana)).toEqual([]);
+  });
+
+  it('keeps every other kind of entry tied to the member who acted', async () => {
+    const { leagueId, membershipId } = await createLeague(api.db, clock, {
+      name: 'Basement League',
+      email: 'ana@example.com',
+      displayName: 'Ana',
+    });
+
+    const err: unknown = await api.db
+      .insert(auditEvents)
+      .values({
+        leagueId,
+        actorMembershipId: null,
+        action: 'member.approved',
+        targetType: 'membership',
+        targetId: membershipId,
+        actorWasParticipant: false,
+        details: {},
+        createdAt: clock.now(),
+      })
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+
+    expect((err as { cause?: { code?: string } } | undefined)?.cause?.code).toBe('23514');
   });
 });

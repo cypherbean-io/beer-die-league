@@ -1,6 +1,6 @@
 import type { AuditEvent } from '@beer-die/core';
 import { describe, expect, it } from 'vitest';
-import { describeEvent, participation } from './auditText';
+import { actorName, describeEvent, participation } from './auditText';
 
 const ANA = '0199f3a2-5c1e-7a00-8000-00000000000a';
 const BO = '0199f3a2-5c1e-7a00-8000-00000000000b';
@@ -12,6 +12,18 @@ const base = {
   actorWasParticipant: false,
   targetType: 'membership',
 } as const;
+
+const INVITE = '0199f3a2-5c1e-7a00-8000-0000000000f1';
+
+// A promotion made from the server's command line, which no member made.
+const operatorPromotion: AuditEvent = {
+  ...base,
+  actor: null,
+  action: 'member.promoted_by_operator',
+  targetId: BO,
+  player: { membershipId: BO, displayName: 'Bo' },
+  details: {},
+};
 
 function roleChange(player: string, name: string, after: 'member' | 'commissioner'): AuditEvent {
   return {
@@ -54,5 +66,53 @@ describe('describeEvent', () => {
     expect(describeEvent(roleChange(ANA, 'Ana', 'member')).summary).toBe(
       'stepped down as commissioner',
     );
+  });
+
+  it('says a join request was turned down, without naming who asked', () => {
+    const event: AuditEvent = { ...base, action: 'member.rejected', targetId: BO, details: {} };
+
+    expect(describeEvent(event)).toEqual({
+      summary: 'turned down a request to join the league',
+      lines: [],
+    });
+  });
+
+  it('says how many people a new invite link admits', () => {
+    const created = (maxJoins: number): AuditEvent => ({
+      ...base,
+      action: 'invite.created',
+      targetType: 'invite',
+      targetId: INVITE,
+      details: { maxJoins },
+    });
+
+    expect(describeEvent(created(10)).summary).toBe('created an invite link for up to 10 people');
+    expect(describeEvent(created(1)).summary).toBe('created an invite link for up to 1 person');
+  });
+
+  it('says an invite link was revoked', () => {
+    const event: AuditEvent = {
+      ...base,
+      action: 'invite.revoked',
+      targetType: 'invite',
+      targetId: INVITE,
+      details: {},
+    };
+
+    expect(describeEvent(event)).toEqual({ summary: 'revoked an invite link', lines: [] });
+  });
+
+  it('says who the server operator made a commissioner', () => {
+    expect(describeEvent(operatorPromotion).summary).toBe('made Bo a commissioner');
+  });
+});
+
+describe('actorName', () => {
+  it('names the commissioner who acted', () => {
+    expect(actorName(roleChange(BO, 'Bo', 'commissioner'))).toBe('Ana');
+  });
+
+  it('names the server operator when no member acted', () => {
+    expect(actorName(operatorPromotion)).toBe('The server operator');
   });
 });

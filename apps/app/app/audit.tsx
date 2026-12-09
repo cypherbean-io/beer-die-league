@@ -3,7 +3,7 @@ import { Redirect, Stack } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { getAudit } from '../src/api/client';
 import { currentMembership, queryKeys, useMe } from '../src/api/hooks';
-import { describeEvent, participation } from '../src/auditText';
+import { actorName, describeEvent, participation } from '../src/auditText';
 import { Button, Text } from '../src/ui';
 import { colors } from '../src/theme';
 
@@ -43,7 +43,7 @@ function EventList({ leagueId }: { leagueId: string }) {
         return (
           <View key={event.id} style={styles.entry} testID="audit-event">
             <Text>
-              <Text style={styles.name}>{event.actor.displayName}</Text> {summary}
+              <Text style={styles.name}>{actorName(event)}</Text> {summary}
               {participation(event)}
             </Text>
             {lines.map((line) => (

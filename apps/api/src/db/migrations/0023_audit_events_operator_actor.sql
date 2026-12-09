@@ -1,0 +1,2 @@
+ALTER TABLE "audit_events" ALTER COLUMN "actor_membership_id" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "audit_events" ADD CONSTRAINT "audit_events_actor_present" CHECK ("audit_events"."actor_membership_id" is not null or "audit_events"."action" = 'member.promoted_by_operator');

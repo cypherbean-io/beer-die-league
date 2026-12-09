@@ -376,8 +376,13 @@ includes:
 - approved and rejected reviews;
 - seasons started and ended, and standings settings changed;
 - teams approved or rejected, and team players changed;
-- members approved, and roles changed;
+- invite links created and revoked;
+- join requests approved or turned down (a turned-down request isn't named), and roles
+  changed;
 - members removed.
+
+A commissioner made by the server's administrator, to recover a league left without one,
+appears as "The server operator made … a commissioner".
 
 ## Your account
 
@@ -452,6 +457,8 @@ the [league log](#members-and-the-league-log), where every member can see it.
   wasn't meant for, the limit caps how many requests and emails it can cause.
 - **Active links** lists the links that still work, with how many joins each has used.
   Choose **Revoke** to stop a link working at once.
+- Creating and revoking links appear in the league log, with each link's limit but never
+  the link itself.
 - When a commissioner leaves the league or is removed, the links they created stop
   working.
 
@@ -463,6 +470,7 @@ display name and email. Members' emails are visible only at this stage.
 
 - **Approve** lets them in. The approval appears in the league log.
 - **Reject** deletes the request and frees the name. They can ask again with a valid link.
+  The league log records that you turned a request down, without the name.
 
 ### Roles
 

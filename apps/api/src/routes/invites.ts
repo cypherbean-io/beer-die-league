@@ -39,7 +39,7 @@ export function leagueInviteRoutes(deps: AppDeps) {
     })
     .delete('/invites/:iid', async (c) => {
       await readJson(c, EmptyBody);
-      await revokeInvite(deps.db, c.get('membership')!, idParam(c, 'iid'), deps.clock.now());
+      await revokeInvite(deps, c.get('membership')!, idParam(c, 'iid'));
       return c.body(null, 204);
     });
 }

@@ -19,7 +19,10 @@ const DEFAULT_PAGE = 50;
 type Recordable<E extends AuditEvent> = E extends AuditEvent
   ? Pick<E, 'action' | 'targetType' | 'targetId' | 'actorWasParticipant' | 'details'>
   : never;
-export type AuditRecord = Recordable<AuditEvent>;
+// The one action no member makes, recorded through recordOperatorAudit instead.
+type OperatorAction = 'member.promoted_by_operator';
+export type AuditRecord = Recordable<Exclude<AuditEvent, { action: OperatorAction }>>;
+type OperatorRecord = Recordable<Extract<AuditEvent, { action: OperatorAction }>>;
 
 // Runs inside the transaction that makes the change, so the action and its entry commit
 // together or not at all.
@@ -33,6 +36,22 @@ export async function recordAudit(
     ...record,
     leagueId: actor.leagueId,
     actorMembershipId: actor.id,
+    createdAt: now,
+  });
+}
+
+// For a change made from the server's command line (cli.ts), which no member made: the entry
+// has no actor. A check constraint keeps every other action tied to the member who acted.
+export async function recordOperatorAudit(
+  tx: Tx,
+  leagueId: string,
+  record: OperatorRecord,
+  now: Date,
+): Promise<void> {
+  await tx.insert(auditEvents).values({
+    ...record,
+    leagueId,
+    actorMembershipId: null,
     createdAt: now,
   });
 }
@@ -52,8 +71,8 @@ const auditColumns = {
 type AuditRow = {
   id: string;
   createdAt: Date;
-  actorMembershipId: string;
-  actorDisplayName: string;
+  actorMembershipId: string | null;
+  actorDisplayName: string | null;
   actorWasParticipant: boolean;
   action: string;
   targetType: string;
@@ -74,7 +93,8 @@ export async function listAudit(
       const rows = await tx
         .select(auditColumns)
         .from(auditEvents)
-        .innerJoin(memberships, eq(memberships.id, auditEvents.actorMembershipId))
+        // Left: an operator's entry has no acting member.
+        .leftJoin(memberships, eq(memberships.id, auditEvents.actorMembershipId))
         .where(
           and(
             eq(auditEvents.leagueId, actor.leagueId),
@@ -98,7 +118,7 @@ export async function listGameAudit(tx: Tx, actor: Actor, gameId: string): Promi
   const rows = await tx
     .select(auditColumns)
     .from(auditEvents)
-    .innerJoin(memberships, eq(memberships.id, auditEvents.actorMembershipId))
+    .leftJoin(memberships, eq(memberships.id, auditEvents.actorMembershipId))
     .where(
       and(
         eq(auditEvents.leagueId, actor.leagueId),
@@ -112,10 +132,13 @@ export async function listGameAudit(tx: Tx, actor: Actor, gameId: string): Promi
 }
 
 // The actions whose target is the member the entry names.
+// A rejected join request isn't one: the request is deleted, and its name was never shown to
+// members.
 const MEMBER_ACTIONS: ReadonlySet<string> = new Set([
   'member.removed',
   'member.approved',
   'member.role_changed',
+  'member.promoted_by_operator',
 ] satisfies Array<AuditEvent['action']>);
 
 async function nameAuditRows(tx: Tx, actor: Actor, page: AuditRow[]): Promise<AuditEvent[]> {
@@ -203,7 +226,10 @@ async function nameAuditRows(tx: Tx, actor: Actor, page: AuditRow[]): Promise<Au
     return AuditEvent.parse({
       ...row,
       createdAt: createdAt.toISOString(),
-      actor: { membershipId: actorMembershipId, displayName: actorDisplayName },
+      actor:
+        actorMembershipId === null
+          ? null
+          : { membershipId: actorMembershipId, displayName: actorDisplayName },
       ...(playerId !== undefined && { player: playerById.get(playerId) }),
       ...(rosterChange !== undefined && {
         roster: { before: named(rosterChange.before), after: named(rosterChange.after) },

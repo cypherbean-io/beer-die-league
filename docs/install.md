@@ -294,9 +294,10 @@ docker compose -f compose.yaml exec api node src/cli.ts promote-commissioner \
   --email member@example.com
 ```
 
-On success, it prints `{"membershipId":"…"}`. If the email doesn't belong to an approved
-member of that league, it prints `No approved membership in that league has that email.`
-and exits with status 1.
+On success, it prints `{"membershipId":"…"}`, and the league log shows "The server operator
+made … a commissioner" to every member. If the email doesn't belong to an approved member of
+that league, it prints `No approved membership in that league has that email.` and exits
+with status 1.
 
 If you've lost the league id, look it up:
 

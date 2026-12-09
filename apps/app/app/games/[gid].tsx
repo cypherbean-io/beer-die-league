@@ -17,7 +17,7 @@ import {
   getGame,
 } from '../../src/api/client';
 import { afterGameWrite, currentMembership, queryKeys, useMe } from '../../src/api/hooks';
-import { describeEvent, participation } from '../../src/auditText';
+import { actorName, describeEvent, participation } from '../../src/auditText';
 import {
   forcedOn,
   isRefusal,
@@ -194,8 +194,7 @@ function GameBody({ detail, membership, onDone, onRefused }: BodyProps) {
           <Text style={styles.subheading}>Commissioner actions</Text>
           {audit.map((event) => (
             <Text key={event.id} testID="game-log-entry">
-              <Text style={styles.name}>{event.actor.displayName}</Text>{' '}
-              {describeEvent(event).summary}
+              <Text style={styles.name}>{actorName(event)}</Text> {describeEvent(event).summary}
               {participation(event)} · {formatTime(event.createdAt)}
             </Text>
           ))}

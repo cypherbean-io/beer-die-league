@@ -25,6 +25,7 @@ import {
   client,
   createLeague,
   fromMembershipSetup,
+  MEMBERSHIP_SETUP,
   signIn,
 } from './support/league.ts';
 import { APP_ORIGIN, startApi, type TestApi } from './support/server.ts';
@@ -193,7 +194,10 @@ type TableName =
 async function rows(table: TableName) {
   const own =
     table === 'audit_events'
-      ? sql` where action not in ('member.approved', 'member.role_changed')`
+      ? sql` where action not in (${sql.join(
+          MEMBERSHIP_SETUP.map((action) => sql`${action}`),
+          sql`, `,
+        )})`
       : sql``;
   const [row] = await api.db.execute<{ n: number }>(
     sql`select count(*)::int as n from ${sql.identifier(table)}${own}`,

@@ -228,9 +228,8 @@ export const auditEvents = pgTable(
     leagueId: uuid('league_id')
       .notNull()
       .references(() => leagues.id),
-    actorMembershipId: uuid('actor_membership_id')
-      .notNull()
-      .references(() => memberships.id),
+    // Null only for a promotion made from the server's command line, which no member made.
+    actorMembershipId: uuid('actor_membership_id').references(() => memberships.id),
     action: text('action').notNull(),
     targetType: text('target_type').notNull(),
     targetId: uuid('target_id').notNull(),
@@ -239,6 +238,10 @@ export const auditEvents = pgTable(
     createdAt: ts('created_at').notNull(),
   },
   (t) => [
+    check(
+      'audit_events_actor_present',
+      sql`${t.actorMembershipId} is not null or ${t.action} = 'member.promoted_by_operator'`,
+    ),
     // The log is read newest first, paging on the (time-ordered) UUIDv7 id.
     index('audit_events_league_id_id_idx').on(t.leagueId, t.id),
     // A game's page reads the entries about that game alone (listGameAudit), also newest

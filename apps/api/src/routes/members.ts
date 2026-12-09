@@ -20,7 +20,7 @@ export function memberRoutes(deps: AppDeps) {
     })
     .post('/members/:mid/reject', async (c) => {
       await readJson(c, EmptyBody);
-      await rejectMember(deps.db, c.get('membership')!, idParam(c, 'mid'));
+      await rejectMember(deps, c.get('membership')!, idParam(c, 'mid'));
       return c.body(null, 204);
     })
     .post('/members/:mid/role', async (c) => {
