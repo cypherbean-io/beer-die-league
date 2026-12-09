@@ -401,6 +401,9 @@ export const AuditQuery = z.strictObject({
 });
 export type AuditQuery = z.input<typeof AuditQuery>;
 
+// The query of every route that takes no parameters, so an unexpected one is rejected.
+export const EmptyQuery = z.strictObject({});
+
 const auditEventFields = {
   id: z.uuid(),
   createdAt: z.iso.datetime(),

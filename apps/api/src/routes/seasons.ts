@@ -1,6 +1,7 @@
 import {
   CreateSeasonBody,
   EmptyBody,
+  EmptyQuery,
   type SeasonResponse,
   type SeasonsResponse,
   StandingsConfigBody,
@@ -16,7 +17,7 @@ import {
   startSeason,
   updateStandingsConfig,
 } from '../domain/seasons.ts';
-import { idParam, readJson } from '../http.ts';
+import { idParam, readJson, readQuery } from '../http.ts';
 import { getStandings } from '../stats/queries.ts';
 
 // Mounted inside leagueRoutes, which has already resolved the caller's membership. Standings
@@ -24,6 +25,7 @@ import { getStandings } from '../stats/queries.ts';
 export function seasonRoutes(deps: AppDeps) {
   return new Hono<LeagueEnv>()
     .get('/seasons', async (c) => {
+      readQuery(c, EmptyQuery);
       const seasons = await listSeasons(deps.db, c.get('membership')!);
       return c.json({ seasons } satisfies SeasonsResponse);
     })
@@ -53,6 +55,7 @@ export function seasonRoutes(deps: AppDeps) {
       return c.json({ season } satisfies SeasonResponse);
     })
     .get('/seasons/:sid/standings', throttleUser(deps, 'stats-user'), async (c) => {
+      readQuery(c, EmptyQuery);
       const standings = await getStandings(deps.db, c.get('membership')!, idParam(c, 'sid'));
       return c.json(standings satisfies StandingsResponse);
     });

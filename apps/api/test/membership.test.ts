@@ -1514,6 +1514,60 @@ describe('tenancy', () => {
   });
 });
 
+// A route's own parameters plus one it doesn't take.
+const withUnexpectedParam = (route: Route): Route => ({
+  ...route,
+  query: route.query ? `${route.query}&unexpected=1` : '?unexpected=1',
+});
+
+describe('query strings', () => {
+  // As the league's commissioner, so no role check answers first, and with the table's valid
+  // body, so only the query can be at fault.
+  it.each(LEAGUE_ROUTES.map((r) => [`${r.method} ${r.path}`, r] as const))(
+    'rejects an unexpected query parameter with 422 VALIDATION: %s',
+    async (_label, route) => {
+      const { y, ids } = await leagueWithTargets(route);
+
+      const res = await callRoute(withUnexpectedParam(route), ids, y.commissioner);
+
+      expect(res.status).toBe(422);
+      expect(ErrorBody.parse(await res.json()).error).toMatchObject({
+        code: 'VALIDATION',
+        message: 'Invalid query string',
+      });
+    },
+  );
+
+  it.each(LEAGUE_ROUTES.map((r) => [`${r.method} ${r.path}`, r] as const))(
+    'still gives a non-member 404, not 422, with an unexpected query parameter: %s',
+    async (_label, route) => {
+      const { ids } = await leagueWithTargets(route);
+      const stranger = await signIn(api.db, clock, 'stranger@example.com');
+
+      const res = await callRoute(withUnexpectedParam(route), ids, stranger);
+
+      expect(res.status).toBe(404);
+    },
+  );
+
+  it.each(LEAGUE_ROUTES.map((r) => [`${r.method} ${r.path}`, r] as const))(
+    'still gives a caller with no session 401, not 422, with an unexpected query parameter: %s',
+    async (_label, route) => {
+      const { ids } = await leagueWithTargets(route);
+
+      const res = await call(
+        route.method,
+        fill(route.path, ids) + withUnexpectedParam(route).query,
+        {
+          body: route.body,
+        },
+      );
+
+      expect(res.status).toBe(401);
+    },
+  );
+});
+
 describe('member-pending email', () => {
   it('mails opted-in commissioners the joiner’s name and a link, and nothing else', async () => {
     const l = await league('Basement League', 'ana@example.com', 'Ana');

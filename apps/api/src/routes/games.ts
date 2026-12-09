@@ -1,6 +1,7 @@
 import {
   CorrectGameBody,
   EmptyBody,
+  EmptyQuery,
   ForceConfirmBody,
   type GameDetailResponse,
   type GameResponse,
@@ -34,6 +35,7 @@ export function gameRoutes(deps: AppDeps) {
         return c.json(page satisfies GamesResponse);
       })
       .get('/games/:gid', async (c) => {
+        readQuery(c, EmptyQuery);
         const detail = await getGameDetail(deps, c.get('membership')!, idParam(c, 'gid'));
         return c.json(detail satisfies GameDetailResponse);
       })

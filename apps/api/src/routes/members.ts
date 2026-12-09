@@ -1,15 +1,22 @@
-import { EmptyBody, type MemberResponse, type MembersResponse, RoleBody } from '@beer-die/core';
+import {
+  EmptyBody,
+  EmptyQuery,
+  type MemberResponse,
+  type MembersResponse,
+  RoleBody,
+} from '@beer-die/core';
 import { Hono } from 'hono';
 import type { AppDeps } from '../app.ts';
 import type { LeagueEnv } from '../auth/middleware.ts';
 import { leaveLeague, removeMember } from '../domain/departures.ts';
 import { approveMember, listMembers, rejectMember, setRole } from '../domain/membership.ts';
-import { idParam, readJson } from '../http.ts';
+import { idParam, readJson, readQuery } from '../http.ts';
 
 // Mounted inside leagueRoutes, which has already resolved the caller's membership.
 export function memberRoutes(deps: AppDeps) {
   return new Hono<LeagueEnv>()
     .get('/members', async (c) => {
+      readQuery(c, EmptyQuery);
       const members = await listMembers(deps.db, c.get('membership')!);
       return c.json({ members } satisfies MembersResponse);
     })
