@@ -36,7 +36,7 @@ it.
 | Dev sign-in codes | Mailpit UI at `http://localhost:8025` (the worker delivers them within a few seconds) |
 | Test (all) | `npm test` (core and app unit tests + API integration tests; needs `db` running) |
 | Test (stack) | `npm run test:stack`: Caddy, the API behind it, and backups, against the whole stack. Bring it up first with `npm run stack -- build && npm run stack -- up -d --wait db mailpit migrate api worker web`. |
-| E2E | `npm run e2e`: the Playwright specs in `e2e/`, in the `e2e` service of `compose.test.yaml`, against the stack brought up as for Test (stack). It seeds a league per spec through the CLI first, which the Playwright container can't run, so it wraps SPEC.md §6 step 4's bare `run --rm e2e`. Report in `playwright-report/html/`. |
+| E2E | `npm run e2e`: the Playwright specs in `e2e/`, in the `e2e` service of `compose.test.yaml`, against the stack brought up as for Test (stack). It seeds a league per spec through the CLI first, which the Playwright container can't run, then runs `run --rm --no-deps e2e` (SPEC.md §6 step 4). Report in `playwright-report/html/`. |
 | Test (single file) | `npx vitest run <path/to/file.test.ts>` |
 | Lint | `npm run lint` (ESLint, then `prettier --check`) |
 | Format | `npm run format` |
@@ -64,8 +64,8 @@ Prefer running a single test file over the whole suite while iterating.
   apps must reuse the API unchanged, so no such logic goes in the client or in a
   web-only layer. The app runs the `packages/core` validators for instant feedback, and
   the server always runs them again.
-- Team totals and `is_sub` are derived on the server. If the client sends values for
-  them, they are ignored.
+- Team totals and `is_sub` are derived on the server. The request schemas have no fields
+  for them, so a client that sends them gets `422 VALIDATION`.
 - Stats are derived at read time from the `counted_results` view, which reads each
   game's `confirmed_revision_id`. There are no stored counters, so there's nothing to
   drift.
