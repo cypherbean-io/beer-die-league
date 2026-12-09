@@ -146,7 +146,7 @@ always runs them again.
 | Area | Packages |
 | --- | --- |
 | API runtime | hono, @hono/node-server, drizzle-orm, postgres, zod, nodemailer (6 packages total; none has transitive dependencies) |
-| Client | expo, expo-router, react-native-web, react-dom, @tanstack/react-query (about 553 transitive packages, inherent to Expo) |
+| Client | expo, expo-router, react-native-web, react-dom, @tanstack/react-query, expo-font (about 553 transitive packages, inherent to Expo; expo-font is one of them, declared because the app loads its fonts with it) |
 | Dev | typescript, drizzle-kit, vitest, @playwright/test, eslint, prettier |
 
 Anything else needs the user to approve it first.

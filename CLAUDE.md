@@ -154,7 +154,7 @@ Prefer running a single test file over the whole suite while iterating.
   | --- | --- |
   | API | hono, @hono/node-server, drizzle-orm, postgres, zod, nodemailer |
   | App | expo, expo-router, react-native-web, react-dom, @tanstack/react-query |
-  | App (Expo peers, at the versions in Expo's `bundledNativeModules.json`) | react, react-native, expo-constants, expo-linking, react-native-screens, react-native-safe-area-context, @expo/metro-runtime |
+  | App (Expo peers, at the versions in Expo's `bundledNativeModules.json`) | react, react-native, expo-constants, expo-linking, react-native-screens, react-native-safe-area-context, @expo/metro-runtime, expo-font |
   | Dev | typescript, drizzle-kit, vitest, @playwright/test, eslint, prettier, typescript-eslint, @eslint/js, @types/node, @types/react |
 
   `typescript` is pinned to `~6.0` because typescript-eslint supports only `<6.1`.
