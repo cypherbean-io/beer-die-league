@@ -40,8 +40,10 @@ export async function createLeague(
 // Bootstrap only (the CLI): recovers a league whose commissioners are gone. Returns the
 // promoted membership's id, or null when the email has no approved membership there. The
 // promotion is audited with no actor, since no member made it; promoting someone who is
-// already a commissioner changes nothing and isn't. The league row is locked as setRole
-// (domain/membership.ts) locks it, so the two serialize.
+// already a commissioner changes nothing and isn't. The league row is locked so this
+// serializes with setRole and the other commissioner writes, but FOR NO KEY UPDATE: FOR
+// UPDATE would also block the foreign-key checks against the league, and a game write that
+// holds this member's row FOR SHARE would then deadlock with the update below.
 export async function promoteCommissioner(
   db: Db,
   input: { leagueId: string; email: string; now: Date },
@@ -51,7 +53,7 @@ export async function promoteCommissioner(
       .select({ id: leagues.id })
       .from(leagues)
       .where(eq(leagues.id, input.leagueId))
-      .for('update');
+      .for('no key update');
     const [member] = await tx
       .select({ id: memberships.id, role: memberships.role })
       .from(memberships)

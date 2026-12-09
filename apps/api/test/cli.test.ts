@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FixedClock } from '../src/clock.ts';
 import { auditEvents } from '../src/db/schema.ts';
-import { freshDatabase, resetTables } from './support/db.ts';
+import { freshDatabase, resetTables, waitForLockWaiters } from './support/db.ts';
 import { type Caller, cli, client, createLeague, signIn } from './support/league.ts';
 import { startApi, type TestApi } from './support/server.ts';
 
@@ -242,6 +242,31 @@ describe('promote-commissioner', () => {
       },
     ]);
     expect(await auditLog(leagueId, bo)).toHaveLength(1);
+  });
+
+  it("doesn't deadlock with a game write that holds the member's row", async () => {
+    const { leagueId } = await createLeague(api.db, clock, {
+      name: 'Basement League',
+      email: 'ana@example.com',
+      displayName: 'Ana',
+    });
+    await approvedMember(leagueId, 'bo@example.com', 'Bo');
+    const [bo] = await api.db.execute<{ id: string }>(
+      sql`select id from memberships where league_id = ${leagueId} and display_name = 'Bo'`,
+    );
+
+    // A game submission holds its players' rows FOR SHARE (domain/games.ts), then inserts its
+    // game, whose foreign key takes KEY SHARE on the league row. The promotion waits for Bo's
+    // row while holding the league row, so it must not hold it in a mode that blocks KEY SHARE.
+    let promoted: ReturnType<typeof promote> | undefined;
+    await api.db.transaction(async (tx) => {
+      await tx.execute(sql`select id from memberships where id = ${bo!.id} for share`);
+      promoted = promote(leagueId, 'bo@example.com');
+      await waitForLockWaiters(api.db, 1);
+      await tx.execute(sql`select id from leagues where id = ${leagueId} for key share`);
+    });
+
+    expect((await promoted!).code).toBe(0);
   });
 
   it('logs nothing when the member is already a commissioner', async () => {
