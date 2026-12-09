@@ -102,7 +102,27 @@ export function describeEvent(event: AuditEvent): { summary: string; lines: stri
         lines: [],
       };
     }
+    case 'member.rejected':
+      // The request is gone, and members never saw the name on it.
+      return { summary: 'turned down a request to join the league', lines: [] };
+    case 'invite.created': {
+      const n = event.details.maxJoins;
+      return {
+        summary: `created an invite link for up to ${n} ${n === 1 ? 'person' : 'people'}`,
+        lines: [],
+      };
+    }
+    case 'invite.revoked':
+      return { summary: 'revoked an invite link', lines: [] };
+    case 'member.promoted_by_operator':
+      return { summary: `made ${event.player.displayName} a commissioner`, lines: [] };
   }
+}
+
+// Who an entry says acted. A promotion made from the server's command line has no acting
+// member.
+export function actorName(event: AuditEvent): string {
+  return event.actor?.displayName ?? 'The server operator';
 }
 
 // Why a commissioner's action is flagged: they had a stake in what it changed.

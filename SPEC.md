@@ -65,7 +65,10 @@ once, and that line counts only after the players confirm it.
 - **Account deletion** inside the app. The account is anonymized and its games are kept,
   with an option to keep the display name on historical games.
 - An append-only audit log of commissioner actions, visible to all members. It includes
-  approving a member and changing a role, since both decide who can act in the league.
+  approving or turning down a join request, creating and revoking invite links, and changing
+  a role, since all of them decide who can act in the league. A promotion made with the
+  CLI's `promote-commissioner` is logged too, as the server operator's, with no acting
+  member.
 - Docker Compose for local dev, tests, and production on a single VPS: Caddy for TLS and
   static web, Postgres, the API, a worker, and nightly backups.
 
@@ -143,7 +146,7 @@ always runs them again.
 | Area | Packages |
 | --- | --- |
 | API runtime | hono, @hono/node-server, drizzle-orm, postgres, zod, nodemailer (6 packages total; none has transitive dependencies) |
-| Client | expo, expo-router, react-native-web, react-dom, @tanstack/react-query (about 553 transitive packages, inherent to Expo) |
+| Client | expo, expo-router, react-native-web, react-dom, @tanstack/react-query, expo-font (about 553 transitive packages, inherent to Expo; expo-font is one of them, declared because the app loads its fonts with it) |
 | Dev | typescript, drizzle-kit, vitest, @playwright/test, eslint, prettier |
 
 Anything else needs the user to approve it first.
@@ -189,7 +192,7 @@ Anything else needs the user to approve it first.
 | `game_revisions` | `game_id`, `number`, `created_by`, `played_at`, `side_a_team_id null`, `side_b_team_id null`, `winner ('A'\|'B')`, `rule_violations jsonb` (empty means it conforms), `override_status (null\|'requested'\|'approved'\|'rejected')`, `override_by`, `status ('open'\|'confirmed'\|'superseded'\|'expired'\|'voided'\|'rejected')` |
 | `revision_players` | `revision_id`, `side`, `membership_id`, `is_sub` (derived by the server), `points` 0–99, `sinks` 0–99. Exactly 4 rows, `unique(revision_id, membership_id)`. |
 | `confirmations` | `revision_id`, `membership_id`, `kind ('player'\|'forced')`, `forced_by null`, `created_at`; `unique(revision_id, membership_id)` |
-| `audit_events` | Append-only: no UPDATE or DELETE grants for the app role. Columns: `league_id`, `actor_membership_id`, `action`, `target_type`, `target_id`, `actor_was_participant bool`, `details jsonb`, `created_at` |
+| `audit_events` | Append-only: no UPDATE or DELETE grants for the app role. Columns: `league_id`, `actor_membership_id` (null only for a promotion made with the CLI, which no member made; a check constraint holds every other action to an actor), `action`, `target_type`, `target_id`, `actor_was_participant bool`, `details jsonb`, `created_at` |
 | `email_outbox` | `user_id`, `template`, `params jsonb` (no stats; the only secret is a sign-in or deletion code, stored sealed, see 3.9 Email), `attempts`, `next_attempt_at`, `sent_at`, `last_error` |
 
 Stats are **derived at read time** from a `counted_results` view. It has one row per
@@ -632,7 +635,7 @@ There is no date of birth, no location, and no payment data.
 | A leaked invite link used to flood the league | A link admits at most `max_joins` people (the commissioner chooses 1–50, default 10) and then stops working, which bounds the names it can reserve and the "awaiting approval" mail it can send. The limit is claimed in the join's own transaction, so concurrent joins can't pass it and a refused join doesn't use it up. |
 | Impersonation by taking a name someone gave up | History shows each member's current name, so a name is never just free: a rename holds the old name for the member who gave it up for 90 days (`released_names`), against renames and joins alike, and they can take it back at any time. At most 5 names are held per member, so renaming can't take names out of use. **Residual:** after 90 days, or once the member deletes their account, the name is free again. |
 | IDOR / cross-league access | `leagueId` always comes from the resolved membership; non-members get `404`; role checks happen in the domain layer |
-| Sock-puppet accounts faking games | Only approved members can appear in games; commissioners approve every join, and each approval and role change is audited |
+| Sock-puppet accounts faking games | Only approved members can appear in games; commissioners approve every join, and each approval, rejection, invite link, and role change is audited |
 | Commissioner abuse (force-confirm, overrides on their own games) | Allowed by decision, but every such action is audited and visible to all members, flagged when the commissioner played |
 | Duplicate or replayed submissions | Idempotency key plus a payload hash |
 | Race conditions | Game row lock; one transition function |
@@ -773,8 +776,11 @@ sinks don't end the game):
   gets `404` for league Y's resources.
 - A non-commissioner calling a commissioner route gets `403`.
 - The last commissioner can't demote themselves or leave.
-- Approving a member and changing a role each write one audit entry; a refused or no-op
-  change writes none.
+- Approving or rejecting a member, creating or revoking an invite, and changing a role each
+  write one audit entry; a refused or no-op change writes none. A rejection names nobody but
+  the commissioner, and an invite's entry never holds its token.
+- A promotion through the CLI is logged with no actor, and every member can read it. No other
+  kind of entry can lack an actor.
 
 **Submit**
 

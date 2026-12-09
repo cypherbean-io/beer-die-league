@@ -1,6 +1,7 @@
 import {
   DeleteAccountBody,
   EmptyBody,
+  EmptyQuery,
   type MeResponse,
   type RequestCodeResponse,
   UpdateMeBody,
@@ -12,12 +13,13 @@ import { type AuthEnv, clearSessionCookie, requireSession } from '../auth/middle
 import { requestCode } from '../auth/otp.ts';
 import { deleteAccount } from '../domain/departures.ts';
 import { listMyMemberships, updateMe } from '../domain/membership.ts';
-import { readJson } from '../http.ts';
+import { readJson, readQuery } from '../http.ts';
 
 export function meRoutes(deps: AppDeps) {
   return (
     new Hono<AuthEnv>()
       .get('/me', requireSession(deps), async (c) => {
+        readQuery(c, EmptyQuery);
         const { userId, email } = c.get('auth')!;
         const memberships = await listMyMemberships(deps.db, userId);
         return c.json({ user: { id: userId, email }, memberships } satisfies MeResponse);

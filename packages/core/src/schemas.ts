@@ -401,6 +401,9 @@ export const AuditQuery = z.strictObject({
 });
 export type AuditQuery = z.input<typeof AuditQuery>;
 
+// The query of every route that takes no parameters, so an unexpected one is rejected.
+export const EmptyQuery = z.strictObject({});
+
 const auditEventFields = {
   id: z.uuid(),
   createdAt: z.iso.datetime(),
@@ -454,8 +457,14 @@ export const RoleChangeDetails = z.strictObject({
   after: MembershipRole,
 });
 
+// What the log stores when a commissioner creates an invite link: how many people it admits.
+// Never its token, which only the link carries.
+export const InviteCreatedDetails = z.strictObject({ maxJoins: z.int().min(1) });
+
 // One entry in the league's append-only log of commissioner actions. Each action has its
-// own `details` shape, which never holds names, emails, or tokens.
+// own `details` shape, which never holds names, emails, or tokens. Every entry names the
+// member who acted, except a promotion made from the server's command line, which no member
+// made.
 export const AuditEvent = z.discriminatedUnion('action', [
   z.strictObject({
     ...auditEventFields,
@@ -554,6 +563,41 @@ export const AuditEvent = z.discriminatedUnion('action', [
     targetType: z.literal('membership'),
     details: RoleChangeDetails,
     // The member whose role changed, named when the log is read.
+    player: AuditPlayer,
+  }),
+  // Turning a join request down decides who can act in the league just as approving one does.
+  // The request is deleted, and only commissioners ever saw it, so the entry names nobody but
+  // the commissioner. It is about the league, not the request, whose id (a UUIDv7) would tell
+  // every member when it was made.
+  z.strictObject({
+    ...auditEventFields,
+    action: z.literal('member.rejected'),
+    targetType: z.literal('league'),
+    details: z.strictObject({}),
+  }),
+  // Invite links decide who can ask to join.
+  z.strictObject({
+    ...auditEventFields,
+    action: z.literal('invite.created'),
+    targetType: z.literal('invite'),
+    details: InviteCreatedDetails,
+  }),
+  z.strictObject({
+    ...auditEventFields,
+    action: z.literal('invite.revoked'),
+    targetType: z.literal('invite'),
+    details: z.strictObject({}),
+  }),
+  // A promotion made with the CLI's promote-commissioner, which recovers a league left without
+  // a commissioner. Whoever ran it has shell access to the server, not a membership, so the
+  // entry has no actor.
+  z.strictObject({
+    ...auditEventFields,
+    actor: z.null(),
+    action: z.literal('member.promoted_by_operator'),
+    targetType: z.literal('membership'),
+    details: z.strictObject({}),
+    // The member promoted, named when the log is read.
     player: AuditPlayer,
   }),
 ]);

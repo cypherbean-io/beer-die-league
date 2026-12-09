@@ -1,9 +1,9 @@
-import { type LeagueResponse, RulesBody, SettingsBody } from '@beer-die/core';
+import { EmptyQuery, type LeagueResponse, RulesBody, SettingsBody } from '@beer-die/core';
 import { Hono } from 'hono';
 import type { AppDeps } from '../app.ts';
 import { type LeagueEnv, requireMembership, requireSession } from '../auth/middleware.ts';
 import { getLeague, updateRules, updateSettings } from '../domain/leagues.ts';
-import { readJson } from '../http.ts';
+import { readJson, readQuery } from '../http.ts';
 import { auditRoutes } from './audit.ts';
 import { gameRoutes } from './games.ts';
 import { inboxRoutes } from './inbox.ts';
@@ -19,6 +19,7 @@ export function leagueRoutes(deps: AppDeps) {
   return new Hono<LeagueEnv>()
     .use('*', requireSession(deps), requireMembership(deps))
     .get('/', async (c) => {
+      readQuery(c, EmptyQuery);
       const league = await getLeague(deps.db, c.get('membership')!.leagueId);
       return c.json({ league } satisfies LeagueResponse);
     })

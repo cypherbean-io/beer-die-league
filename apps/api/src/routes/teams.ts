@@ -1,5 +1,6 @@
 import {
   EmptyBody,
+  EmptyQuery,
   ProposeTeamBody,
   RosterBody,
   type TeamResponse,
@@ -17,12 +18,13 @@ import {
   setRoster,
   withdrawTeam,
 } from '../domain/teams.ts';
-import { idParam, readJson } from '../http.ts';
+import { idParam, readJson, readQuery } from '../http.ts';
 
 // Mounted inside leagueRoutes, which has already resolved the caller's membership.
 export function teamRoutes(deps: AppDeps) {
   return new Hono<LeagueEnv>()
     .get('/seasons/:sid/teams', async (c) => {
+      readQuery(c, EmptyQuery);
       const teams = await listTeams(deps.db, c.get('membership')!, idParam(c, 'sid'));
       return c.json({ teams } satisfies TeamsResponse);
     })

@@ -4,7 +4,7 @@ import { findOrCreateUser } from '../auth/otp.ts';
 import type { Clock } from '../clock.ts';
 import type { Db, Tx } from '../db/client.ts';
 import { leagues, memberships, users } from '../db/schema.ts';
-import { recordAudit } from './audit.ts';
+import { recordAudit, recordOperatorAudit } from './audit.ts';
 import { type Actor, assertCommissioner } from './membership.ts';
 
 // Bootstrap only (the CLI): a league plus its first commissioner, approved. The commissioner
@@ -38,25 +38,50 @@ export async function createLeague(
 }
 
 // Bootstrap only (the CLI): recovers a league whose commissioners are gone. Returns the
-// promoted membership's id, or null when the email has no approved membership there.
+// promoted membership's id, or null when the email has no approved membership there. The
+// promotion is audited with no actor, since no member made it; promoting someone who is
+// already a commissioner changes nothing and isn't. The league row is locked so this
+// serializes with setRole and the other commissioner writes, but FOR NO KEY UPDATE: FOR
+// UPDATE would also block the foreign-key checks against the league, and a game write that
+// holds this member's row FOR SHARE would then deadlock with the update below.
 export async function promoteCommissioner(
   db: Db,
-  input: { leagueId: string; email: string },
+  input: { leagueId: string; email: string; now: Date },
 ): Promise<string | null> {
-  const [row] = await db
-    .update(memberships)
-    .set({ role: 'commissioner' })
-    .from(users)
-    .where(
-      and(
-        eq(memberships.leagueId, input.leagueId),
-        eq(memberships.status, 'approved'),
-        eq(users.id, memberships.userId),
-        eq(users.email, input.email),
-      ),
-    )
-    .returning({ id: memberships.id });
-  return row?.id ?? null;
+  return db.transaction(async (tx) => {
+    await tx
+      .select({ id: leagues.id })
+      .from(leagues)
+      .where(eq(leagues.id, input.leagueId))
+      .for('no key update');
+    const [member] = await tx
+      .select({ id: memberships.id, role: memberships.role })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(
+        and(
+          eq(memberships.leagueId, input.leagueId),
+          eq(memberships.status, 'approved'),
+          eq(users.email, input.email),
+        ),
+      );
+    if (!member) return null;
+    if (member.role === 'commissioner') return member.id;
+    await tx.update(memberships).set({ role: 'commissioner' }).where(eq(memberships.id, member.id));
+    await recordOperatorAudit(
+      tx,
+      input.leagueId,
+      {
+        action: 'member.promoted_by_operator',
+        targetType: 'membership',
+        targetId: member.id,
+        actorWasParticipant: false,
+        details: {},
+      },
+      input.now,
+    );
+    return member.id;
+  });
 }
 
 type LeagueRow = typeof leagues.$inferSelect;

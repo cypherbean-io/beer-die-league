@@ -82,6 +82,7 @@ export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
       const membershipId = await promoteCommissioner(deps.db, {
         leagueId: flags['league-id'],
         email: flags.email,
+        now: deps.clock.now(),
       });
       if (!membershipId) {
         deps.stderr('No approved membership in that league has that email.');

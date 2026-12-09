@@ -1,12 +1,14 @@
-import type { ErrorBody, HealthResponse } from '@beer-die/core';
+import { EmptyQuery, type ErrorBody, type HealthResponse } from '@beer-die/core';
 import { sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { AppDeps } from '../app.ts';
 import type { AuthEnv } from '../auth/middleware.ts';
+import { readQuery } from '../http.ts';
 import { safeErrorFields } from '../log.ts';
 
 export function healthRoutes(deps: Pick<AppDeps, 'db' | 'log'>) {
   return new Hono<AuthEnv>().get('/health', async (c) => {
+    readQuery(c, EmptyQuery);
     try {
       await deps.db.execute(sql`select 1`);
     } catch (err) {

@@ -1,4 +1,4 @@
-import type { ErrorBody } from '@beer-die/core';
+import { EmptyQuery, type ErrorBody } from '@beer-die/core';
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import type { z } from 'zod';
@@ -32,7 +32,10 @@ function parseOr422<S extends z.ZodType>(schema: S, raw: unknown, message: strin
 }
 
 // Parses the JSON body with a strict core schema; any structural problem is 422 VALIDATION.
+// No write route takes query parameters, so any query is refused first. A write route that
+// ever needs one should pass its query schema here, not skip the check.
 export async function readJson<S extends z.ZodType>(c: Context, schema: S): Promise<z.output<S>> {
+  readQuery(c, EmptyQuery);
   let raw: unknown;
   try {
     raw = await c.req.json();

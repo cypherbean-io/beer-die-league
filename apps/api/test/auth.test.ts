@@ -245,6 +245,61 @@ describe('POST /api/auth/code', () => {
     expect(sent).toHaveLength(1);
   });
 
+  describe('a send that keeps failing', () => {
+    const refused: MailTransport = {
+      sendMail: () => Promise.reject(Object.assign(new Error('refused'), { code: 'ECONNECTION' })),
+    };
+    const BACKOFFS = [30 * SECOND, MINUTE, 2 * MINUTE, 4 * MINUTE];
+
+    async function outboxRow() {
+      const [row] = await api.db.execute<{
+        attempts: number;
+        last_error: string | null;
+        params: unknown;
+      }>(sql`select attempts, last_error, params from email_outbox`);
+      return row!;
+    }
+
+    const outboxOutcomes = () =>
+      api.logs.filter((entry) => entry.msg === 'outbox').map((entry) => entry.outcome);
+
+    // The five tries fall at 0, 30 s, 1.5 m, 3.5 m, and 7.5 m: all inside the code's 10 minutes.
+    it('waits twice as long before each retry: 30 s, 1 m, 2 m, then 4 m', async () => {
+      await requestCode('ana@example.com');
+
+      for (const [i, backoff] of BACKOFFS.entries()) {
+        await drain(refused);
+        clock.advance(backoff - SECOND);
+        await drain();
+        expect(sent).toHaveLength(0);
+        expect((await outboxRow()).attempts).toBe(i + 1);
+        clock.advance(SECOND);
+      }
+      await drain();
+
+      expect(sent).toHaveLength(1);
+      expect((await outboxRow()).attempts).toBe(5);
+    });
+
+    it('gives up after the fifth failed send and wipes its code', async () => {
+      await requestCode('ana@example.com');
+      for (const backoff of BACKOFFS) {
+        await drain(refused);
+        clock.advance(backoff);
+      }
+      await drain(refused);
+
+      // Long past when a sixth try would have been due. Claiming the row again would log it
+      // (as dropped, the code having expired by now) and overwrite its error.
+      clock.advance(HOUR);
+      await drain();
+
+      expect(outboxOutcomes()).toEqual(['retry', 'retry', 'retry', 'retry', 'failed']);
+      expect(await outboxRow()).toEqual({ attempts: 5, last_error: 'ECONNECTION', params: {} });
+      expect(sent).toHaveLength(0);
+    });
+  });
+
   it('sends a full batch of codes in one drain when no other mail is waiting', async () => {
     for (let i = 0; i < 20; i++) await requestCode(`player${i}@example.com`);
 

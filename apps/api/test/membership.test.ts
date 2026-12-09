@@ -320,6 +320,85 @@ describe('invites', () => {
     expect(res.status).toBe(204);
   });
 
+  it('logs creating an invite link with its join limit, and never its token', async () => {
+    const l = await league('Basement League', 'ana@example.com', 'Ana');
+
+    const { id, token } = await invite(l, { maxJoins: 3 });
+
+    const log = await auditLog(l);
+    expect(log).toMatchObject([
+      {
+        action: 'invite.created',
+        targetType: 'invite',
+        targetId: id,
+        actor: { membershipId: l.commissionerMembershipId, displayName: 'Ana' },
+        actorWasParticipant: false,
+        details: { maxJoins: 3 },
+      },
+    ]);
+    expect(JSON.stringify(log)).not.toContain(token);
+  });
+
+  it('logs revoking an invite link once, however often it is revoked', async () => {
+    const l = await league('Basement League', 'ana@example.com', 'Ana');
+    const { id } = await invite(l);
+
+    for (let i = 0; i < 2; i++) {
+      const res = await call('DELETE', `/api/leagues/${l.leagueId}/invites/${id}`, {
+        as: l.commissioner,
+        body: {},
+      });
+      expect(res.status).toBe(204);
+    }
+
+    const revocations = (await auditLog(l)).filter((e) => e.action === 'invite.revoked');
+    expect(revocations).toMatchObject([
+      {
+        targetType: 'invite',
+        targetId: id,
+        actor: { membershipId: l.commissionerMembershipId, displayName: 'Ana' },
+        actorWasParticipant: false,
+        details: {},
+      },
+    ]);
+  });
+
+  it('logs nothing when revoking an unknown invite is refused', async () => {
+    const l = await league('Basement League', 'ana@example.com', 'Ana');
+
+    const res = await call('DELETE', `/api/leagues/${l.leagueId}/invites/${randomUUID()}`, {
+      as: l.commissioner,
+      body: {},
+    });
+
+    expect(res.status).toBe(404);
+    expect(await auditLog(l)).toEqual([]);
+  });
+
+  it('refuses an invite from a commissioner demoted while the request waited', async () => {
+    const l = await league('Basement League', 'ana@example.com', 'Ana');
+    const bo = await member(l, 'bo@example.com', 'Bo');
+    await setRole(l, l.commissioner, bo.membershipId, 'commissioner');
+
+    // Bo's request is authorized while the demotion is still uncommitted, then waits on the
+    // league row. Once the demotion commits, the role it re-reads is no longer commissioner.
+    let created: Promise<Response> | undefined;
+    await api.db.transaction(async (tx) => {
+      await tx.execute(sql`select id from leagues where id = ${l.leagueId} for update`);
+      await tx.execute(sql`update memberships set role = 'member' where id = ${bo.membershipId}`);
+      created = call('POST', `/api/leagues/${l.leagueId}/invites`, { as: bo.caller, body: {} });
+      await waitForLockWaiters(api.db, 1);
+    });
+
+    expect((await created!).status).toBe(403);
+    const [byBo] = await api.db.execute<{ n: number }>(
+      sql`select count(*)::int as n from invites where created_by = ${bo.membershipId}`,
+    );
+    expect(byBo!.n).toBe(0);
+    const log = await auditLog(l);
+    expect(log.filter((e) => e.actor?.membershipId === bo.membershipId)).toEqual([]);
+  });
+
   it.each([
     ['an unknown token', randomBytes(32).toString('base64url')],
     ['a malformed token', 'not-a-token'],
@@ -603,7 +682,9 @@ describe('joining and approval', () => {
     const l = await league('Basement League', 'ana@example.com', 'Ana');
     const bo = await member(l, 'bo@example.com', 'Bo');
 
-    expect(await auditLog(l)).toMatchObject([
+    // The invite Bo joined through is logged too.
+    const approvals = (await auditLog(l)).filter((e) => e.action === 'member.approved');
+    expect(approvals).toMatchObject([
       {
         action: 'member.approved',
         targetType: 'membership',
@@ -697,6 +778,46 @@ describe('joining and approval', () => {
 
     expect(res.status).toBe(409);
     expect(await errorCode(res)).toBe('NOT_PENDING');
+  });
+
+  it('logs a rejected join request without naming who asked', async () => {
+    const l = await league('Basement League', 'ana@example.com', 'Ana');
+    const { token } = await invite(l);
+    const bo = await signIn(api.db, clock, 'bo@example.com');
+    const membershipId = await joined(token, bo, 'Bo');
+
+    await call('POST', `/api/leagues/${l.leagueId}/members/${membershipId}/reject`, {
+      as: l.commissioner,
+      body: {},
+    });
+
+    // Newest first. Only commissioners ever saw a pending request, and it is gone, so the entry
+    // names nobody but the commissioner. It is about the league rather than the request: the
+    // request's id (a UUIDv7) would tell every member when it was made.
+    const [latest] = await auditLog(l);
+    expect(latest).toEqual({
+      id: expect.any(String),
+      createdAt: clock.now().toISOString(),
+      action: 'member.rejected',
+      targetType: 'league',
+      targetId: l.leagueId,
+      actor: { membershipId: l.commissionerMembershipId, displayName: 'Ana' },
+      actorWasParticipant: false,
+      details: {},
+    });
+    expect(JSON.stringify(latest)).not.toContain(membershipId);
+  });
+
+  it('logs nothing when a rejection is refused', async () => {
+    const l = await league('Basement League', 'ana@example.com', 'Ana');
+    const bo = await member(l, 'bo@example.com', 'Bo');
+
+    await call('POST', `/api/leagues/${l.leagueId}/members/${bo.membershipId}/reject`, {
+      as: l.commissioner,
+      body: {},
+    });
+
+    expect((await auditLog(l)).filter((e) => e.action === 'member.rejected')).toEqual([]);
   });
 
   it('refuses a second join by someone who already has a membership', async () => {
@@ -1391,6 +1512,60 @@ describe('tenancy', () => {
 
     expect(res.status).toBe(401);
   });
+});
+
+// A route's own parameters plus one it doesn't take.
+const withUnexpectedParam = (route: Route): Route => ({
+  ...route,
+  query: route.query ? `${route.query}&unexpected=1` : '?unexpected=1',
+});
+
+describe('query strings', () => {
+  // As the league's commissioner, so no role check answers first, and with the table's valid
+  // body, so only the query can be at fault.
+  it.each(LEAGUE_ROUTES.map((r) => [`${r.method} ${r.path}`, r] as const))(
+    'rejects an unexpected query parameter with 422 VALIDATION: %s',
+    async (_label, route) => {
+      const { y, ids } = await leagueWithTargets(route);
+
+      const res = await callRoute(withUnexpectedParam(route), ids, y.commissioner);
+
+      expect(res.status).toBe(422);
+      expect(ErrorBody.parse(await res.json()).error).toMatchObject({
+        code: 'VALIDATION',
+        message: 'Invalid query string',
+      });
+    },
+  );
+
+  it.each(LEAGUE_ROUTES.map((r) => [`${r.method} ${r.path}`, r] as const))(
+    'still gives a non-member 404, not 422, with an unexpected query parameter: %s',
+    async (_label, route) => {
+      const { ids } = await leagueWithTargets(route);
+      const stranger = await signIn(api.db, clock, 'stranger@example.com');
+
+      const res = await callRoute(withUnexpectedParam(route), ids, stranger);
+
+      expect(res.status).toBe(404);
+    },
+  );
+
+  it.each(LEAGUE_ROUTES.map((r) => [`${r.method} ${r.path}`, r] as const))(
+    'still gives a caller with no session 401, not 422, with an unexpected query parameter: %s',
+    async (_label, route) => {
+      const { ids } = await leagueWithTargets(route);
+
+      const res = await call(
+        route.method,
+        fill(route.path, ids) + withUnexpectedParam(route).query,
+        {
+          body: route.body,
+        },
+      );
+
+      expect(res.status).toBe(401);
+    },
+  );
 });
 
 describe('member-pending email', () => {

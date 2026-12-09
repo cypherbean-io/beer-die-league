@@ -486,20 +486,42 @@ export async function approveMember(
   });
 }
 
-// A pending member has no history, so rejecting deletes the row and frees the name.
-export async function rejectMember(db: Db, actor: Actor, membershipId: string): Promise<void> {
+// A pending member has no history, so rejecting deletes the row and frees the name. Audited
+// like an approval, under the same lock, since it too decides who can act in the league.
+export async function rejectMember(
+  deps: AuditedDeps,
+  actor: Actor,
+  membershipId: string,
+): Promise<void> {
   assertCommissioner(actor);
-  const [row] = await db
-    .delete(memberships)
-    .where(
-      and(
-        eq(memberships.id, membershipId),
-        eq(memberships.leagueId, actor.leagueId),
-        eq(memberships.status, 'pending'),
-      ),
-    )
-    .returning({ id: memberships.id });
-  if (!row) throw await missingOr(db, actor, membershipId, notPending());
+  const now = deps.clock.now();
+  await deps.db.transaction(async (tx) => {
+    await lockLeagueAsCommissioner(tx, actor, 'no key update');
+    const [row] = await tx
+      .delete(memberships)
+      .where(
+        and(
+          eq(memberships.id, membershipId),
+          eq(memberships.leagueId, actor.leagueId),
+          eq(memberships.status, 'pending'),
+        ),
+      )
+      .returning({ id: memberships.id });
+    if (!row) throw await missingOr(tx, actor, membershipId, notPending());
+    await recordAudit(
+      tx,
+      actor,
+      {
+        action: 'member.rejected',
+        // Not the request's id, which would tell members when it was made.
+        targetType: 'league',
+        targetId: actor.leagueId,
+        actorWasParticipant: false,
+        details: {},
+      },
+      now,
+    );
+  });
 }
 
 // Role changes in a league are serialized on the league row, and the actor's own role is
@@ -591,7 +613,8 @@ function toInvite(row: {
 }
 
 // The link carries the only copy of the token; just its SHA-256 is stored. It admits
-// `maxJoins` people and then stops working.
+// `maxJoins` people and then stops working. Audited, with its limit but never its token,
+// since a link decides who can ask to join.
 export async function createInvite(
   deps: Deps,
   actor: Actor,
@@ -600,18 +623,34 @@ export async function createInvite(
   assertCommissioner(actor);
   const now = deps.clock.now();
   const token = randomBytes(32).toString('base64url');
-  const [row] = await deps.db
-    .insert(invites)
-    .values({
-      leagueId: actor.leagueId,
-      tokenSha256: sha256Hex(token),
-      createdBy: actor.id,
-      createdAt: now,
-      expiresAt: new Date(now.getTime() + INVITE_TTL_MS),
-      maxJoins: input.maxJoins,
-    })
-    .returning(inviteColumns);
-  if (!row) throw new Error('insert returned no invite');
+  const row = await deps.db.transaction(async (tx) => {
+    await lockLeagueAsCommissioner(tx, actor, 'no key update');
+    const [created] = await tx
+      .insert(invites)
+      .values({
+        leagueId: actor.leagueId,
+        tokenSha256: sha256Hex(token),
+        createdBy: actor.id,
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + INVITE_TTL_MS),
+        maxJoins: input.maxJoins,
+      })
+      .returning(inviteColumns);
+    if (!created) throw new Error('insert returned no invite');
+    await recordAudit(
+      tx,
+      actor,
+      {
+        action: 'invite.created',
+        targetType: 'invite',
+        targetId: created.id,
+        actorWasParticipant: false,
+        details: { maxJoins: created.maxJoins },
+      },
+      now,
+    );
+    return created;
+  });
   return { invite: toInvite(row), url: `${deps.config.appOrigin}/join/${token}` };
 }
 
@@ -633,18 +672,39 @@ export async function listInvites(db: Db, actor: Actor, now: Date): Promise<Invi
   return rows.map(toInvite);
 }
 
-// Idempotent: revoking an already revoked invite keeps its original revocation time.
+// Idempotent: revoking an already revoked invite keeps its original revocation time and
+// writes no second audit entry.
 export async function revokeInvite(
-  db: Db,
+  deps: AuditedDeps,
   actor: Actor,
   inviteId: string,
-  now: Date,
 ): Promise<void> {
   assertCommissioner(actor);
-  const [row] = await db
-    .update(invites)
-    .set({ revokedAt: sql`coalesce(${invites.revokedAt}, ${now.toISOString()}::timestamptz)` })
-    .where(and(eq(invites.id, inviteId), eq(invites.leagueId, actor.leagueId)))
-    .returning({ id: invites.id });
-  if (!row) throw notFound();
+  const now = deps.clock.now();
+  await deps.db.transaction(async (tx) => {
+    await lockLeagueAsCommissioner(tx, actor, 'no key update');
+    const inLeague = and(eq(invites.id, inviteId), eq(invites.leagueId, actor.leagueId));
+    const [revoked] = await tx
+      .update(invites)
+      .set({ revokedAt: now })
+      .where(and(inLeague, isNull(invites.revokedAt)))
+      .returning({ id: invites.id });
+    if (revoked) {
+      await recordAudit(
+        tx,
+        actor,
+        {
+          action: 'invite.revoked',
+          targetType: 'invite',
+          targetId: revoked.id,
+          actorWasParticipant: false,
+          details: {},
+        },
+        now,
+      );
+      return;
+    }
+    const [existing] = await tx.select({ id: invites.id }).from(invites).where(inLeague);
+    if (!existing) throw notFound();
+  });
 }

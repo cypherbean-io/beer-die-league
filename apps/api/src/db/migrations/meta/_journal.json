@@ -162,6 +162,13 @@
       "when": 1794665898678,
       "tag": "0022_audit_events_target_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796847843813,
+      "tag": "0023_audit_events_operator_actor",
+      "breakpoints": true
     }
   ]
 }

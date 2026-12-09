@@ -2,6 +2,7 @@ import {
   CreateInviteBody,
   type CreateInviteResponse,
   EmptyBody,
+  EmptyQuery,
   type InvitesResponse,
   JoinBody,
   type JoinResponse,
@@ -10,7 +11,7 @@ import { Hono } from 'hono';
 import type { AppDeps } from '../app.ts';
 import { type AuthEnv, type LeagueEnv, requireSession } from '../auth/middleware.ts';
 import { createInvite, joinLeague, listInvites, revokeInvite } from '../domain/membership.ts';
-import { idParam, readJson } from '../http.ts';
+import { idParam, readJson, readQuery } from '../http.ts';
 
 // The token is part of the path, so the access log records only the route template.
 export function inviteRoutes(deps: AppDeps) {
@@ -34,12 +35,13 @@ export function leagueInviteRoutes(deps: AppDeps) {
       return c.json(created satisfies CreateInviteResponse, 201);
     })
     .get('/invites', async (c) => {
+      readQuery(c, EmptyQuery);
       const invites = await listInvites(deps.db, c.get('membership')!, deps.clock.now());
       return c.json({ invites } satisfies InvitesResponse);
     })
     .delete('/invites/:iid', async (c) => {
       await readJson(c, EmptyBody);
-      await revokeInvite(deps.db, c.get('membership')!, idParam(c, 'iid'), deps.clock.now());
+      await revokeInvite(deps, c.get('membership')!, idParam(c, 'iid'));
       return c.body(null, 204);
     });
 }

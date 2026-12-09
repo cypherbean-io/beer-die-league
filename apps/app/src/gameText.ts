@@ -22,7 +22,7 @@ export function diffRevisions(before: GameRevision, after: GameRevision): Revisi
   }
   for (const was of before.players) {
     const now = after.players.find((p) => p.membershipId === was.membershipId);
-    const name = now?.displayName ?? was.displayName;
+    const name = playerName(now ?? was);
     if (!now) {
       changes.push({ kind: 'left', name, side: was.side });
       continue;
@@ -38,7 +38,7 @@ export function diffRevisions(before: GameRevision, after: GameRevision): Revisi
     if (!before.players.some((was) => was.membershipId === p.membershipId)) {
       changes.push({
         kind: 'joined',
-        name: p.displayName,
+        name: playerName(p),
         side: p.side,
         points: p.points,
         sinks: p.sinks,
@@ -126,8 +126,14 @@ export const sideName = (revision: GameRevision, side: Side) =>
   revision.teams?.[side].name ??
   revision.players
     .filter((p) => p.side === side)
-    .map((p) => p.displayName)
+    .map(playerName)
     .join(' & ');
+
+// The name of the player who wrote the revision, or undefined if they aren't one of its players.
+export function revisionAuthor(revision: GameRevision): string | undefined {
+  const author = revision.players.find((p) => p.membershipId === revision.createdBy);
+  return author && playerName(author);
+}
 
 // Who has yet to confirm the revision, as a sentence; null once all four have.
 export function waitingOn(revision: GameRevision): string | null {

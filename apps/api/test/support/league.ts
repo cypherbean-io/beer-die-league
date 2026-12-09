@@ -93,10 +93,10 @@ export async function deletionCode(
   return { code, requestToken };
 }
 
-// Approving a member and changing a role are logged (covered in membership.test.ts). Suites
-// about something else do both only to build their fixture, so their log helpers leave these
-// entries out and assert on what the action under test wrote.
-const MEMBERSHIP_SETUP = ['member.approved', 'member.role_changed'];
+// Creating an invite, approving a member, and changing a role are logged (covered in
+// membership.test.ts). Suites about something else do these only to build their fixture, so
+// their log helpers leave these entries out and assert on what the action under test wrote.
+export const MEMBERSHIP_SETUP = ['invite.created', 'member.approved', 'member.role_changed'];
 
 export function fromMembershipSetup(entry: { action: string }): boolean {
   return MEMBERSHIP_SETUP.includes(entry.action);
