@@ -14,6 +14,7 @@ import {
   type Season,
   type SeasonGameBody,
   SeasonResponse,
+  StandingsResponse,
   type Team,
   TeamResponse,
 } from '@beer-die/core';
@@ -1026,6 +1027,86 @@ describe('stats in a season scope', () => {
       }
     },
   );
+});
+
+describe('a roster edit', () => {
+  // Everything a counted game credits, read the way members read it.
+  async function credits(s: Setup) {
+    const read = async (path: string) => {
+      const res = await call('GET', `/api/leagues/${s.leagueId}/${path}`, { as: s.cy.caller });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    return {
+      standings: StandingsResponse.parse(await read(`seasons/${s.season.id}/standings`)).standings,
+      season: await seasonStats(s, s.cy, s.season.id),
+      alltime: PlayerStatsResponse.parse(await read('stats/players?scope=alltime')).players,
+      partnerships: PartnershipStatsResponse.parse(
+        await read(`stats/partnerships?scope=season:${s.season.id}`),
+      ).partnerships,
+    };
+  }
+
+  const lineOf = (players: PlayerStats[], p: Player) =>
+    players.find((x) => x.membershipId === p.membershipId);
+
+  it("leaves an earlier game's standings, stats, and partnerships unchanged", async () => {
+    const s = await setup();
+    await counted(s, s.ana, seasonGame(s));
+    const before = await credits(s);
+
+    // Ed replaces Bo on the Sharks.
+    const edited = await call('PUT', `/api/leagues/${s.leagueId}/teams/${s.sharks.id}/roster`, {
+      as: s.commissioner,
+      body: { membershipIds: [s.ana.membershipId, s.ed.membershipId] },
+    });
+    expect(edited.status).toBe(200);
+    const after = await credits(s);
+
+    expect(after).toEqual(before);
+    expect(after.standings.find((r) => r.team.id === s.sharks.id)).toMatchObject({
+      gamesPlayed: 1,
+      wins: 1,
+      pointsFor: 11,
+      pointsAgainst: 9,
+    });
+    for (const players of [after.season, after.alltime]) {
+      expect(lineOf(players, s.bo)).toMatchObject({ gamesPlayed: 1, wins: 1, points: 5 });
+      expect(lineOf(players, s.ed)).toBeUndefined();
+    }
+    expect(after.partnerships.map((p) => p.players.map((x) => x.displayName).sort())).toEqual([
+      ['Ana', 'Bo'],
+      ['Cy', 'Di'],
+    ]);
+  });
+
+  it('credits the new roster with later games, and the old one with earlier games', async () => {
+    const s = await setup();
+    await counted(s, s.ana, seasonGame(s));
+    await call('PUT', `/api/leagues/${s.leagueId}/teams/${s.sharks.id}/roster`, {
+      as: s.commissioner,
+      body: { membershipIds: [s.ana.membershipId, s.ed.membershipId] },
+    });
+
+    await counted(
+      s,
+      s.ana,
+      seasonGame(s, {
+        sides: {
+          A: side(s.sharks, line(s.ana, 6), line(s.ed, 5)),
+          B: side(s.jets, line(s.cy, 5), line(s.di, 4)),
+        },
+      }),
+    );
+
+    const { standings, season } = await credits(s);
+    expect(standings.find((r) => r.team.id === s.sharks.id)).toMatchObject({
+      gamesPlayed: 2,
+      wins: 2,
+    });
+    expect(lineOf(season, s.bo)).toMatchObject({ gamesPlayed: 1, wins: 1, points: 5 });
+    expect(lineOf(season, s.ed)).toMatchObject({ gamesPlayed: 1, wins: 1, points: 5 });
+  });
 });
 
 function exhibitionBody(s: Setup): ExhibitionGameBody {
