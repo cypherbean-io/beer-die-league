@@ -12,6 +12,7 @@ import {
   useSignOut,
   useSignOutEverywhere,
 } from '../src/api/hooks';
+import { codeFieldText } from '../src/codeInput';
 import { Button, Text, TextInput } from '../src/ui';
 import { colors, fonts } from '../src/theme';
 
@@ -128,12 +129,12 @@ export default function Account() {
             aria-labelledby="delete-code-label"
             style={styles.input}
             value={code}
-            // As mailed, "ABCD-EFGH"; the server reads it without the hyphen or in lower case too.
-            onChangeText={(text) => setCode(text.toUpperCase().replace(/[^0-9A-Z-]/g, ''))}
+            // As mailed, "ABCD-EFGH". No maxLength: it would cut a pasted code before
+            // codeFieldText drops the spaces around it.
+            onChangeText={(text) => setCode(codeFieldText(text))}
             autoComplete="one-time-code"
             autoCapitalize="characters"
             autoCorrect={false}
-            maxLength={9}
           />
           <View style={styles.row}>
             <Button
