@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { SCREENSHOT_SCALE, SCREENSHOT_VIEWPORT } from './e2e/seed.ts';
 
 // Runs in the official Playwright image against the test stack (`npm run e2e`, which seeds
 // the leagues first; see scripts/e2e.ts). The container shares the web container's network,
@@ -20,4 +21,16 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     trace: 'retain-on-failure',
   },
+  // Each run names its project (scripts/e2e-stack.ts), so `npm run e2e` and `verify` never
+  // capture screenshots. Contexts made with browser.newContext() take the project's options.
+  projects: [
+    { name: 'e2e', testIgnore: 'screenshots.spec.ts' },
+    {
+      // `npm run screenshots` (scripts/screenshots.ts): seeds a whole season, so it gets longer.
+      name: 'screenshots',
+      testMatch: 'screenshots.spec.ts',
+      timeout: 300_000,
+      use: { viewport: SCREENSHOT_VIEWPORT, deviceScaleFactor: SCREENSHOT_SCALE },
+    },
+  ],
 });

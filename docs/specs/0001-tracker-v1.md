@@ -1,4 +1,4 @@
-Status: draft 2026-10-16
+Status: implemented 2026-12-09 (15822df)
 
 # Beer Die League Tracker: v1
 

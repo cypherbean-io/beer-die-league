@@ -1,20 +1,15 @@
 import { expect, type Page, test } from '@playwright/test';
 import { runId } from './seed.ts';
-import { confirmFromInbox, league, type Player, seatOf, statsRow, step } from './support.ts';
-
-async function proposeTeam(page: Page, name: string, partner: string): Promise<void> {
-  await page.getByTestId('team-name-input').fill(name);
-  await page.getByTestId('partner-option').filter({ hasText: partner }).click();
-  await page.getByTestId('propose-team').click();
-  await expect(page.getByTestId('team').filter({ hasText: name })).toBeVisible();
-}
-
-// Presses a team's action button and waits for it to go.
-async function onTeam(page: Page, team: string, action: 'accept' | 'approve'): Promise<void> {
-  const button = page.getByTestId('team').filter({ hasText: team }).getByTestId(`team-${action}`);
-  await button.click();
-  await expect(button).toHaveCount(0);
-}
+import {
+  confirmFromInbox,
+  league,
+  onTeam,
+  type Player,
+  proposeTeam,
+  seatOf,
+  statsRow,
+  step,
+} from './support.ts';
 
 async function seasonStats(page: Page, season: string, name: string) {
   await page.goto('/stats');
