@@ -10,16 +10,10 @@ import { mkdirSync } from 'node:fs';
 export const E2E_PROJECT = '--project=e2e';
 export const SCREENSHOTS_PROJECT = '--project=screenshots';
 
-// The test project by name, so COMPOSE_PROJECT_NAME can never point this at production.
-const COMPOSE = [
-  'compose',
-  '-f',
-  'compose.yaml',
-  '-f',
-  'compose.test.yaml',
-  '-p',
-  'beer-die-league-web',
-];
+// The test stack's project (compose.test.yaml's `name`), passed by name so
+// COMPOSE_PROJECT_NAME can never point this at production.
+export const TEST_PROJECT = 'beer-die-league-dev';
+const COMPOSE = ['compose', '-f', 'compose.yaml', '-f', 'compose.test.yaml', '-p', TEST_PROJECT];
 
 function compose(...args: string[]): string {
   return execFileSync('docker', [...COMPOSE, ...args], { encoding: 'utf8' });

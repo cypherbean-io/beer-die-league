@@ -3,9 +3,9 @@
 # host-run API and tests, and migrate runs the host checkout (read-only), so a new migration
 # applies without rebuilding an image. Production runs `-f compose.yaml`, which skips it.
 
-# Not production's project: dev and tests get their own containers and volumes. The name
-# is the one dev has always had (the checkout's directory), so existing dev data carries over.
-name: beer-die-league-web
+# Not production's project: dev and tests get their own containers, volumes, and image tags
+# (scripts/compose-projects.test.ts).
+name: beer-die-league-dev
 
 services:
   db:
@@ -30,10 +30,10 @@ services:
 
   # Their own tags, so building here never replaces an image production runs.
   api:
-    image: beer-die-league-web/api
+    image: beer-die-league-dev/api
   worker:
-    image: beer-die-league-web/api
+    image: beer-die-league-dev/api
   web:
-    image: beer-die-league-web/web
+    image: beer-die-league-dev/web
   backup:
-    image: beer-die-league-web/backup
+    image: beer-die-league-dev/backup
