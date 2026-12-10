@@ -1,1 +1,1 @@
-# beer-die-league-web
+# beer-die-league
