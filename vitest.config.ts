@@ -26,6 +26,11 @@ export default defineConfig({
         },
       },
       {
+        // The host-side scripts' own logic, which needs no services.
+        extends: true,
+        test: { name: 'scripts', include: ['scripts/**/*.test.ts'] },
+      },
+      {
         // Runs against the whole Compose stack (`npm run test:stack`), so `npm test` skips it.
         extends: true,
         test: {

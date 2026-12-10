@@ -12,9 +12,10 @@
   ],
   "scripts": {
     "dev": "node scripts/dev.ts",
-    "test": "vitest run --project core --project app --project api",
+    "test": "vitest run --project core --project app --project api --project scripts",
     "test:stack": "vitest run --project stack",
     "e2e": "node scripts/e2e.ts",
+    "screenshots": "node scripts/screenshots.ts",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "tsc -p . && tsc -p e2e && npm run typecheck --workspaces",

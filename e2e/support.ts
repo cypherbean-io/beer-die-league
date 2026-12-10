@@ -113,6 +113,25 @@ export async function league(
   return { commissioner: c, players };
 }
 
+// From a season's teams page: proposes a team with `partner`, who then has to accept.
+export async function proposeTeam(page: Page, name: string, partner: string): Promise<void> {
+  await page.getByTestId('team-name-input').fill(name);
+  await page.getByTestId('partner-option').filter({ hasText: partner }).click();
+  await page.getByTestId('propose-team').click();
+  await expect(page.getByTestId('team').filter({ hasText: name })).toBeVisible();
+}
+
+// Presses a team's action button and waits for it to go.
+export async function onTeam(
+  page: Page,
+  team: string,
+  action: 'accept' | 'approve',
+): Promise<void> {
+  const button = page.getByTestId('team').filter({ hasText: team }).getByTestId(`team-${action}`);
+  await button.click();
+  await expect(button).toHaveCount(0);
+}
+
 // Taps a stepper's + from zero up to `value`.
 export async function step(page: Page, testID: string, value: number): Promise<void> {
   for (let i = 0; i < value; i++) await page.getByTestId(`${testID}-plus`).click();
