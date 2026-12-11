@@ -1,4 +1,4 @@
-Status: implemented 2026-12-09 (15822df)
+Status: implemented 2026-12-09 (15822df); amended 2026-12-10 (0f9d6c7, 0941f68, bbc17f3)
 
 # Beer Die League Tracker: v1
 
@@ -129,6 +129,10 @@ packages/core/            pure TS, zod only, no I/O
   src/standings.ts        rankStandings()
   src/partnership.ts      pairKey()
 e2e/                      Playwright tests (run in the official Playwright image)
+scripts/                  host-side npm scripts: dev.ts (API, worker, Expo web),
+                          stack.ts (test stack, throwaway secrets), e2e.ts and
+                          screenshots.ts (Playwright runs, sharing e2e-stack.ts),
+                          local-env.ts (dev and test defaults)
 compose.yaml              db, mailpit, migrate, api, worker, web (Caddy)
 compose.test.yaml         test overrides + e2e service
 Caddyfile                 TLS, static web, /api reverse proxy, security headers
@@ -146,8 +150,8 @@ always runs them again.
 | Area | Packages |
 | --- | --- |
 | API runtime | hono, @hono/node-server, drizzle-orm, postgres, zod, nodemailer (6 packages total; none has transitive dependencies) |
-| Client | expo, expo-router, react-native-web, react-dom, @tanstack/react-query, expo-font (about 553 transitive packages, inherent to Expo; expo-font is one of them, declared because the app loads its fonts with it) |
-| Dev | typescript, drizzle-kit, vitest, @playwright/test, eslint, prettier |
+| Client | expo, expo-router, react-native-web, react-dom, @tanstack/react-query, expo-font (about 575 transitive packages with Expo 58.1, as `npm ls -w apps/app --all --omit=dev --parseable` lists them, inherent to Expo; expo-font is one of them, declared because the app loads its fonts with it) |
+| Dev | typescript, drizzle-kit, vitest, @playwright/test, eslint, prettier, typescript-eslint, @eslint/js, @types/node, @types/react |
 
 Anything else needs the user to approve it first.
 
@@ -937,13 +941,30 @@ It runs these steps, in order, and fails on the first error:
    `npm run stack -- up -d --wait db mailpit migrate api worker web`. `scripts/stack.ts`
    runs `docker compose -f compose.yaml -f compose.test.yaml` with throwaway secrets.
 2. `npm run typecheck && npm run lint` across all workspaces.
-3. `npm test`: core and app unit tests, and API integration tests against the Compose
-   Postgres. Then `npm run test:stack`: Caddy, the API behind it, and backups, against the
-   running stack.
+3. `npm test`: core, app, and `scripts/` unit tests, and API integration tests against the
+   Compose Postgres. Then `npm run test:stack`: Caddy, the API behind it, backups, and
+   Postgres client auth, against the running stack. The same run checks that the Docker
+   build context leaves out secrets, that dev and test builds never take an image tag
+   production runs, and that the lockfile resolves no version affected by the advisories
+   Dependabot raised against it (`ops/test/dependencies.test.ts`).
 4. `npm run e2e`: all of §5.3. The Playwright container can't run the CLI, so
    `scripts/e2e.ts` first seeds a league per spec with `create-league` and clears the
-   per-address sign-in limits. Then it runs
-   `docker compose -f compose.yaml -f compose.test.yaml -p beer-die-league-web run --rm --no-deps e2e`.
+   per-address sign-in limits. Then it runs:
+
+   ```bash
+   E2E_RUN=<run> E2E_UID=<uid> E2E_GID=<gid> \
+     docker compose -f compose.yaml -f compose.test.yaml -p beer-die-league-dev \
+     run --rm --no-deps e2e node node_modules/@playwright/test/cli.js test --project=e2e
+   ```
+
+   - `<run>` is a random id in the seeded league names and emails, which keeps them unique
+     because the stack's database outlives a run.
+   - `<uid>` and `<gid>` are the host user's, so the report the container writes stays
+     host-owned.
+   - `-p beer-die-league-dev` names the test stack's own Compose project, so the run can
+     never reach production's `beer-die-league`.
+   - `--project=e2e` leaves out the `screenshots` Playwright project.
+   - Any arguments passed to `npm run e2e` are appended.
 
 It passes when all four steps exit 0 and the Playwright report lists `season-flow`,
 `offline-retry`, `override`, and `xss` as passed. The suite also runs
